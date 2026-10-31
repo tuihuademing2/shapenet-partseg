@@ -14,9 +14,11 @@
 - [x] 初始化 Git 仓库结构
 - [x] 固化 16 个物体类别、50 个全局部件标签及类别映射
 - [x] 提供带 SHA-256 校验的数据下载与解压脚本
-- [ ] 实现 ShapeNetPart 数据加载、采样和归一化
-- [ ] 实现 PointNet 与 LocalGeoGate-PointNet
-- [ ] 实现训练、评估、检查点与可视化
+- [x] 实现 ShapeNetPart 数据加载、采样和归一化
+- [x] 实现 PointNet 与 LocalGeoGate-PointNet
+- [x] 实现训练、双 mIoU 评估和检查点
+- [x] 实现独立评估与点云可视化
+- [ ] 实现实验汇总和正式消融脚本
 - [ ] 在云端 GPU 上完成正式消融实验
 
 ## 环境
@@ -89,6 +91,30 @@ results/        汇总指标和报告图，不默认进入 Git
 
 ```powershell
 python -m pytest
+```
+
+## 本地烟雾训练
+
+下面的命令只用于确认真实数据能够完成前向、反向、验证和检查点保存，不用于报告模型性能：
+
+```powershell
+python train.py --run-dir runs/smoke-pointnet --model pointnet --num-points 128 --batch-size 4 --epochs 1 --width 16 --max-train-samples 16 --max-val-samples 8 --device cpu
+
+python train.py --run-dir runs/smoke-localgeo --model localgeo --num-points 128 --batch-size 4 --epochs 1 --width 16 --knn-k 8 --max-train-samples 16 --max-val-samples 8 --device cpu
+```
+
+两条命令都会生成 `config.json`、`history.csv`、`best.pt`、`last.pt` 和 `best_metrics.json`。这些内容默认位于被 Git 忽略的 `runs/` 目录。
+
+重新加载检查点进行独立验证：
+
+```powershell
+python evaluate.py --checkpoint runs/smoke-pointnet/best.pt --split val --max-samples 8 --batch-size 4 --device cpu
+```
+
+生成一个测试样本的 GT、预测和错误图，同时保存可重复绘图的 NPZ：
+
+```powershell
+python visualize.py --checkpoint runs/smoke-pointnet/best.pt --output-dir runs/smoke-pointnet/figures --device cpu
 ```
 
 ## 实验约束
