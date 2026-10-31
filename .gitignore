@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Dataset archives, extracted data, and generated caches
+data/*
+!data/.gitkeep
+*.zip.part
+
+# Training artifacts
+runs/*
+!runs/.gitkeep
+results/*
+!results/.gitkeep
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
