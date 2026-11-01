@@ -18,7 +18,7 @@
 - [x] 实现 PointNet 与 LocalGeoGate-PointNet
 - [x] 实现训练、双 mIoU 评估和检查点
 - [x] 实现独立评估与点云可视化
-- [ ] 实现实验汇总和正式消融脚本
+- [x] 实现实验配置、Slurm 数组提交、曲线和结果汇总脚本
 - [ ] 在云端 GPU 上完成正式消融实验
 
 ## 环境
@@ -116,6 +116,119 @@ python evaluate.py --checkpoint runs/smoke-pointnet/best.pt --split val --max-sa
 ```powershell
 python visualize.py --checkpoint runs/smoke-pointnet/best.pt --output-dir runs/smoke-pointnet/figures --device cpu
 ```
+
+## 正式消融配置
+
+仓库已提供 seed 42 的 E1-E4 配置：
+
+| 实验 | 模型 | 输入 |
+| --- | --- | --- |
+| E1 | PointNet | XYZ |
+| E2 | PointNet | XYZ + Normal |
+| E3 | LocalGeoGate-PointNet | XYZ |
+| E4 | LocalGeoGate-PointNet | XYZ + Normal |
+
+配置位于 `configs/ablation/<实验>/`。每个 seed 对应一个 YAML 文件，`config_list.txt` 每行对应一个 Slurm 数组任务。
+
+重新生成配置，例如为每组创建 3 个 seed：
+
+```bash
+python scripts/generate_experiment_configs.py \
+  --seeds 42 43 44 \
+  --num-points 1024 \
+  --batch-size 24 \
+  --epochs 100 \
+  --workers 6 \
+  --amp auto \
+  --device cuda
+```
+
+生成器会覆盖同名 seed 配置，但不会删除不在新 seed 列表中的旧 YAML。正式提交前应检查各组 `config_list.txt` 和 `manifest.json`。
+
+## Slurm A800
+
+公共脚本为 `slurm/train_config_array.slurm`，默认资源：
+
+```text
+partition: GPUA800
+GPU: 1
+CPU: 7
+nodes/tasks: 1/1
+time limit: 08:00:00
+logs: log/<job_name>_<array_job_id>_<task_id>.out/.err
+```
+
+先执行 dry-run，只打印 `sbatch` 命令：
+
+```bash
+python scripts/submit_slurm.py \
+  --config-root configs/ablation \
+  --concurrency 2 \
+  --conda-sh /path/to/miniconda3/etc/profile.d/conda.sh \
+  --conda-env pointseg
+```
+
+确认路径和资源无误后才实际提交：
+
+```bash
+python scripts/submit_slurm.py \
+  --config-root configs/ablation \
+  --concurrency 2 \
+  --conda-sh /path/to/miniconda3/etc/profile.d/conda.sh \
+  --conda-env pointseg \
+  --submit
+```
+
+四组都提交且 `--concurrency 2` 时，理论上最多同时使用 8 张 GPU。预算受限时使用 `--concurrency 1`，或者用 `--experiments E1` 一组一组提交。提交器默认 dry-run，缺少 `--submit` 不会占用集群资源。
+
+每个数组任务会执行：环境和 A800 检查、数据完整性检查、训练以及训练曲线生成。节点运行期间设置 Hugging Face 离线模式，不会下载数据或模型。
+
+常用监控命令：
+
+```bash
+squeue -u "$USER"
+sacct -j JOB_ID
+tail -f log/partseg_E1_JOB_ID_TASK_ID.out
+scancel JOB_ID
+```
+
+不经过 Slurm 时，也可以顺序执行全部配置：
+
+```bash
+bash scripts/run_ablation.sh configs/ablation
+```
+
+Windows PowerShell：
+
+```powershell
+& .\scripts\run_ablation.ps1 -ConfigRoot configs\ablation -Python .\.venv\Scripts\python.exe
+```
+
+## 结果汇总
+
+四组训练完成后，先只汇总验证集结果：
+
+```bash
+python scripts/summarize_experiments.py \
+  --run-root runs/ablation \
+  --output-dir results \
+  --require-complete
+```
+
+这会生成逐 seed CSV、均值/标准差汇总、Markdown 表格、验证曲线以及 `selected_model.json`。`--require-complete` 会按 `configs/ablation/manifest.json` 检查每个实验的预期 seed 是否全部完成。曲线将 loss 和 mIoU 放在独立面板，避免双 Y 轴误导；多 seed 曲线展示同 epoch 的均值，阴影表示标准差，并同时输出 PNG 和 PDF。
+
+确认配置完整后，仅对验证集均值选出的最优实验执行最终测试。若该实验有多个 seed，所有 seed checkpoint 都会评估并汇总均值/标准差，不会挑选最好 seed：
+
+```bash
+python scripts/summarize_experiments.py \
+  --run-root runs/ablation \
+  --output-dir results \
+  --require-complete \
+  --evaluate-test \
+  --device cuda
+```
+
+没有 `--evaluate-test` 时脚本不会读取测试集。烟雾测试与正式实验应使用不同的 `run_root`，不得混合汇总。
 
 ## 实验约束
 

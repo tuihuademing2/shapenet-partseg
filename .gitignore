@@ -25,6 +25,7 @@ data/*
 *.zip.part
 
 # Training artifacts
+log/
 runs/*
 !runs/.gitkeep
 results/*

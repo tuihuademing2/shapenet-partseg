@@ -35,6 +35,22 @@ def resolve_device(requested: str) -> torch.device:
     return device
 
 
+def resolve_amp_dtype(mode: str, device: torch.device) -> torch.dtype | None:
+    """Resolve a user-facing AMP mode to an autocast dtype."""
+
+    if mode == "none" or device.type != "cuda":
+        return None
+    if mode == "auto":
+        return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    if mode == "bf16":
+        if not torch.cuda.is_bf16_supported():
+            raise RuntimeError("BF16 AMP was requested but this CUDA device does not support it")
+        return torch.bfloat16
+    if mode == "fp16":
+        return torch.float16
+    raise ValueError(f"Unknown AMP mode: {mode}")
+
+
 def write_json(path: str | Path, value: Any) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

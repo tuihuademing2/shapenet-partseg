@@ -13,7 +13,13 @@ from torch.utils.data import DataLoader
 from pointseg.dataset import ShapeNetPartDataset
 from pointseg.models import build_model
 from pointseg.trainer import evaluate, load_checkpoint
-from pointseg.utils import resolve_device, seed_everything, seed_worker, write_json
+from pointseg.utils import (
+    resolve_amp_dtype,
+    resolve_device,
+    seed_everything,
+    seed_worker,
+    write_json,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -78,7 +84,8 @@ def main() -> None:
         worker_init_fn=seed_worker,
         pin_memory=device.type == "cuda",
     )
-    metrics = evaluate(model, loader, device)
+    amp_dtype = resolve_amp_dtype(str(config.get("amp", "auto")), device)
+    metrics = evaluate(model, loader, device, amp_dtype=amp_dtype)
     result = {
         "checkpoint": str(args.checkpoint.resolve()),
         "split": args.split,

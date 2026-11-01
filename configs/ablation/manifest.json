@@ -1,0 +1,46 @@
+{
+  "experiments": {
+    "E1": {
+      "model": "pointnet",
+      "use_normals": false,
+      "description": "PointNet + XYZ"
+    },
+    "E2": {
+      "model": "pointnet",
+      "use_normals": true,
+      "description": "PointNet + XYZ + Normal"
+    },
+    "E3": {
+      "model": "localgeo",
+      "use_normals": false,
+      "description": "LocalGeoGate + XYZ"
+    },
+    "E4": {
+      "model": "localgeo",
+      "use_normals": true,
+      "description": "LocalGeoGate + XYZ + Normal"
+    }
+  },
+  "seeds": [
+    42
+  ],
+  "config_root": "configs/ablation",
+  "run_root": "runs/ablation",
+  "data_root": "data/shapenetcore_partanno_segmentation_benchmark_v0_normal",
+  "training": {
+    "num_points": 1024,
+    "batch_size": 24,
+    "epochs": 100,
+    "learning_rate": 0.001,
+    "weight_decay": 0.0001,
+    "width": 64,
+    "dropout": 0.3,
+    "knn_k": 16,
+    "workers": 6,
+    "amp": "auto",
+    "device": "cuda",
+    "patience": 20,
+    "max_train_samples": null,
+    "max_val_samples": null
+  }
+}
