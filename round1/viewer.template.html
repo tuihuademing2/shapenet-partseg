@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>部件分割对照室 · ShapeNetPart</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 10% 0,#122939,transparent 50%),#09101c;color:#eaf2ff;font:14px/1.6 system-ui,'Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums;min-height:100vh;--line:#2a3b51;--mint:#53e5bb;--dim:#9daec5;color-scheme:dark}
+main{max-width:1720px;margin:auto;padding:32px 3.5vw}header,.row,nav,.legend,.cardhead{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header,.cardhead,.spread{justify-content:space-between}header{margin-bottom:24px}h1{font-size:clamp(23px,3vw,32px);letter-spacing:.04em;margin:4px 0 0}small,.muted,footer,label{color:var(--dim);font-size:13px}strong{color:var(--mint);font-size:11px;letter-spacing:.17em}code{font-size:12px;overflow-wrap:anywhere;color:var(--dim)}
+select,button{border:1px solid #34475e;border-radius:9px;font:inherit;color:#eaf2ff;background:#162339;padding:8px 12px;cursor:pointer}button:hover,select:hover{border-color:var(--mint)}button.active{background:#173e42;border-color:#3dbba0;color:#7effd8}button:disabled{opacity:.45;cursor:default}select{margin-left:6px;font-weight:600}nav{border-block:1px solid var(--line);padding:15px 0;gap:8px}#cases{margin:12px 0 22px;gap:7px}#cases button{font-size:13px;padding:5px 11px}.caseName{font-size:19px;font-weight:650}#delta{padding:5px 11px;background:#172338;border-radius:8px;font-weight:600}#scope{margin-left:auto}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:15px 0}.card{border:1px solid var(--line);background:#101c2c;border-radius:16px;overflow:hidden}.cardhead{padding:13px 14px;border-bottom:1px solid var(--line);gap:4px;font-weight:600}.cardhead span{font-size:13px;color:#c5d5e9}.cardhead b{color:#91bcff;margin-right:6px}canvas{display:block;width:100%;height:clamp(250px,26vw,445px);touch-action:none;cursor:grab;background:radial-gradient(#26354b 0.8px,transparent 1px) 0 0/19px 19px,radial-gradient(ellipse,#152337,#0e1726)}canvas:active{cursor:grabbing}
+.legend{gap:14px;font-size:13px}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}.keys{padding:12px 0;gap:20px}.controls{margin:18px 0 10px;border-top:1px solid var(--line);padding-top:18px}input{vertical-align:middle;accent-color:var(--mint);width:96px}footer{margin-top:16px}#visible{color:var(--mint)}
+@media(max-width:1100px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}canvas{height:34vw}}
+@media(max-width:620px){main{padding:18px 12px}.grid{gap:6px}.cardhead{font-size:12px;padding:8px;align-items:start;flex-direction:column}canvas{height:45vw}#scope{margin:0}select,button{padding:6px}nav{gap:5px}.row{gap:8px}#cases{flex-wrap:nowrap;overflow:auto;padding-bottom:6px}#cases button{white-space:nowrap}}
+</style>
+<main>
+<header><div><strong>SHAPENETPART　/　ROUND 01</strong><h1>部件分割对照室</h1></div>
+<div class="row"><label>模型 A<select id="a"></select></label><button id="swap" title="交换模型" aria-label="交换模型">⇄</button><label>模型 B<select id="b"></select></label></div></header>
+<nav><button data-tab="0">各类首例</button><button data-tab="1">全局改善</button><button data-tab="2">全局退化</button><small id="scope"></small></nav>
+<div class="row" id="cases"></div>
+<div class="row spread"><div class="row"><span class="caseName" id="name"></span><code id="id"></code></div><div id="delta"></div></div>
+<div class="grid">
+<section class="card"><div class="cardhead"><div><b>GT</b>人工标注</div><span id="points"></span></div><canvas aria-label="真值"></canvas></section>
+<section class="card"><div class="cardhead"><div><b>A</b><em id="modelA"></em></div><span id="scoreA"></span></div><canvas aria-label="模型 A 预测"></canvas></section>
+<section class="card"><div class="cardhead"><div><b>B</b><em id="modelB"></em></div><span id="scoreB"></span></div><canvas aria-label="模型 B 预测"></canvas></section>
+<section class="card"><div class="cardhead"><div><b>A → B</b>纠错与退化</div><span id="change"></span></div><canvas aria-label="逐点正误变化"></canvas></section>
+</div>
+<div class="row spread keys"><div class="legend" id="parts"></div><div class="legend" id="errors"></div></div>
+<div class="row spread controls"><div class="row"><label>筛选<select id="filter"><option>全部点</option><option>仅边界</option><option>仅非边界</option></select></label><span id="visible"></span></div>
+<div class="row"><label>点径 <input type="range" id="size" min="0.4" max="2.5" step="0.1" value="1"></label><button id="minus" aria-label="缩小">−</button><span id="zoom"></span><button id="plus" aria-label="放大">＋</button><button id="reset">重置视角</button></div></div>
+<div class="muted">在任一视图拖动旋转，滚轮缩放，双击复位。四个视图同步更新。</div>
+<footer>IoU 按整件物体的合法部件取平均，空并集记为 1。全局案例按 B − A 的物体 IoU 差值排名，仅保留对应方向的前三例。筛选只改变显示与逐点计数，不改变 IoU 或排名。</footer>
+</main>
+<script id="payload" type="application/json">__VIEWER_DATA__</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const {samples, first, models, names, offsets, total, top:limit} = JSON.parse($('payload').textContent);
+const canvases = [...document.querySelectorAll('canvas')];
+const tabs = [...document.querySelectorAll('[data-tab]')];
+const palette = ['#65afff','#ffbd56','#ab90ff','#46dec6','#ff89c6','#c6e672'];
+const diffColors = ['#53e5bb','#ff657d','#ffbd56','#7386a4'];
+const pct = value => (value*100).toFixed(2)+'%';
+const signed = value => (value>0?'+':'')+(value*100).toFixed(2);
+let tab=0, current=first[0], a, b, dots=[], yaw, pitch, scale, frame;
+for(const key of models){
+  $('a').add(new Option(key,key)); $('b').add(new Option(key,key));
+}
+$('a').value='OOO'; $('b').value='DOD';
+const delta = i => samples[i].iou[b]-samples[i].iou[a];
+function refresh(){
+  a=$('a').value; b=$('b').value;
+  const ranked = sign => Object.keys(samples).map(Number).filter(i=>delta(i)*sign>1e-12)
+    .sort((i,j)=>sign*(delta(j)-delta(i)) || i-j).slice(0,limit);
+  const sets=[first,ranked(1),ranked(-1)];
+  if(!sets[tab].length) tab=0;
+  tabs.forEach((btn,i)=>{
+    btn.disabled=!sets[i].length;
+    btn.title=btn.disabled?'该组合没有此类案例':'';
+    btn.classList.toggle('active',tab===i);
+  });
+  const list=sets[tab];
+  if(!list.includes(current)) current=list[0];
+  $('scope').textContent=`共 ${total} 件物体 · ${tab?'按 IoU 差值排序':first.length+' 类，按缓存顺序各取首件'}`;
+  $('cases').replaceChildren();
+  list.forEach((i,j)=>{
+    const btn=document.createElement('button'), name=names[samples[i].cat];
+    btn.textContent=tab?`${j+1}　${name}　${signed(delta(i))} pp`:name;
+    btn.classList.toggle('active',i===current);
+    btn.onclick=()=>{current=i; refresh()};
+    $('cases').append(btn);
+  });
+  const s=samples[current];
+  $('name').textContent=names[s.cat]; $('id').textContent=s.id;
+  $('points').textContent=s.gt.length+' 点';
+  $('modelA').textContent=a; $('modelB').textContent=b;
+  $('scoreA').textContent='IoU '+pct(s.iou[a]); $('scoreB').textContent='IoU '+pct(s.iou[b]);
+  $('delta').textContent=`B − A　${signed(delta(current))} 个百分点`;
+  $('delta').style.color=delta(current)>0?diffColors[0]:delta(current)<0?diffColors[1]:'';
+  updatePoints();
+}
+function legend(id,labels,colors){
+  $(id).replaceChildren();
+  labels.forEach((label,i)=>{
+    const item=document.createElement('span'), dot=document.createElement('i');
+    dot.style.background=colors[i]; item.append(dot,label); $(id).append(item);
+  });
+}
+function updatePoints(){
+  const s=samples[current], mode=$('filter').selectedIndex, counts=[0,0,0,0];
+  const start=offsets[s.cat], end=offsets[s.cat+1];
+  const part=k=>k>=start && k<end?palette[k-start]:'#ffffff';
+  const labels=Array.from({length:end-start},(_,i)=>`部件 ${start+i}`);
+  dots=[];
+  s.xyz.forEach((xyz,i)=>{
+    if(mode===1&&!s.edge[i] || mode===2&&s.edge[i]) return;
+    const y=s.gt[i], p=s.pred[a][i], q=s.pred[b][i];
+    const state=p===y?(q===y?3:1):(q===y?0:2);
+    counts[state]++;
+    dots.push({xyz,colors:[part(y),part(p),part(q),diffColors[state]],state});
+  });
+  if(dots.some(d=>d.colors.includes('#ffffff'))) labels.push('类别外');
+  legend('parts', labels,labels.map((_,i)=>part(start+i)));
+  legend('errors',['纠错','退化','均错','均对'].map((t,i)=>t+' '+counts[i]),diffColors);
+  $('change').textContent=`纠错 ${counts[0]} / 退化 ${counts[1]}`;
+  $('visible').textContent=`显示 ${dots.length} / ${s.gt.length} 点`;
+  invalidate();
+}
+function invalidate(){if(!frame) frame=requestAnimationFrame(draw)}
+function draw(){
+  frame=0;
+  const cy=Math.cos(yaw), sy=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch);
+  for(const d of dots){
+    const [x,y,z]=d.xyz, depth=z*cy-x*sy;
+    d.x=x*cy+z*sy; d.y=y*cp-depth*sp; d.z=y*sp+depth*cp;
+  }
+  dots.sort((p,q)=>p.z-q.z);
+  const ratio=Math.min(devicePixelRatio||1,2);
+  canvases.forEach((canvas,k)=>{
+    const w=Math.round(canvas.clientWidth*ratio), h=Math.round(canvas.clientHeight*ratio);
+    if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h}
+    const ctx=canvas.getContext('2d'), unit=Math.min(w,h), r=Math.max(1.45*ratio,unit*.009)*Number($('size').value)*Math.sqrt(scale);
+    ctx.clearRect(0,0,w,h);
+    if(!dots.length){
+      ctx.textAlign='center'; ctx.font=`${14*ratio}px system-ui`; ctx.fillStyle='#9daec5';
+      ctx.fillText('筛选范围内无点',w/2,h/2); return;
+    }
+    const paint=d=>{
+      const quiet=k===3&&d.state===3;
+      ctx.globalAlpha=quiet?.33:Math.min(1,.84+.16*d.z);
+      ctx.fillStyle=d.colors[k]; ctx.beginPath();
+      ctx.arc(w/2+d.x*unit*.46*scale,h/2-d.y*unit*.46*scale,r*(quiet?.75:1),0,Math.PI*2); ctx.fill();
+    };
+    if(k===3){ // Keep changes visible through the muted context cloud.
+      for(const d of dots) if(d.state===3) paint(d);
+      for(const d of dots) if(d.state!==3) paint(d);
+    }else dots.forEach(paint);
+    ctx.globalAlpha=1;
+  });
+}
+function zoom(value){scale=Math.max(.35,Math.min(7,value)); $('zoom').textContent=Math.round(scale*100)+'%'; invalidate()}
+function reset(){yaw=-.52; pitch=.35; zoom(1)}
+for(const canvas of canvases){
+  let drag;
+  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId); drag=[e.clientX,e.clientY,e.pointerId]};
+  canvas.onpointermove=e=>{
+    if(!drag || drag[2]!==e.pointerId) return;
+    yaw+=(e.clientX-drag[0])*.012; pitch+=(e.clientY-drag[1])*.012;
+    drag=[e.clientX,e.clientY,e.pointerId]; invalidate();
+  };
+  canvas.onlostpointercapture=()=>{drag=null};
+  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(scale*Math.exp(-e.deltaY*.0015))},{passive:false});
+  canvas.ondblclick=reset;
+}
+tabs.forEach((button,i)=>button.onclick=()=>{tab=i; current=-1; refresh()});
+$('a').onchange=$('b').onchange=refresh;
+$('swap').onclick=()=>{$('a').value=b; $('b').value=a; refresh()};
+$('filter').onchange=updatePoints; $('size').oninput=invalidate;
+$('minus').onclick=()=>zoom(scale/1.2); $('plus').onclick=()=>zoom(scale*1.2); $('reset').onclick=reset;
+window.addEventListener('resize',invalidate);
+reset(); refresh();
+</script>
+</html>

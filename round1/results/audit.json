@@ -1,0 +1,14 @@
+{
+  "cache_sha256": "00609b7e50377f20efb41d65c2c45aa295b15e6871ac015633583104e6874c9e",
+  "regions": {
+    "all": 2942976,
+    "boundary": 420957,
+    "interior": 2522019,
+    "small": 15076
+  },
+  "archive_mask_count_mismatch_shapes": {
+    "boundary": 0,
+    "small": 0
+  },
+  "max_abs_pp": 0.010183994261737439
+}
