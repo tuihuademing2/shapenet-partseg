@@ -1,0 +1,9 @@
+count,method,model,accuracy,boundary,common,common_boundary
+256,random,geometry,91.2151,68.2223,90.9834,67.4667
+256,random,semantic,94.3328,74.0855,94.271,73.8957
+256,fps,geometry,90.9697,67.4548,90.9678,67.4069
+256,fps,semantic,96.5235,78.1046,96.5312,78.1474
+512,random,geometry,91.2175,68.2624,90.7529,66.7937
+512,random,semantic,97.3453,82.3269,97.2673,81.9902
+512,fps,geometry,90.7483,66.7608,90.738,66.745
+512,fps,semantic,97.613,84.1196,97.6319,84.2806

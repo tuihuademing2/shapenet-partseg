@@ -29,17 +29,25 @@ class Decoder(nn.Module):
         self.head=nn.Sequential(nn.Linear(32+32+16+16+16+6,80),nn.ReLU(),nn.Linear(80,48),nn.ReLU(),nn.Linear(48,6))
         self.scale=nn.Parameter(torch.tensor(3.0))
 
-    def forward(self,x,c,knn,visible,q):
-        r=torch.arange(len(x))[:,None];rr=r[:,:,None];idx=knn[r,q,:getattr(self,"neighbors",12)].long()
+    def forward(self,x,c,knn,visible,q,soft=None):
+        r=torch.arange(len(x),device=x.device)[:,None];rr=r[:,:,None];idx=knn[r,q,:getattr(self,"neighbors",12)].long()
         u=x[r,q];v=x[rr,idx];diff=v-u[:,:,None];delta=diff[:,:,:,:3];d=delta.norm(dim=-1,keepdim=True)
         dot=(u[:,:,None,3:]*v[:,:,:,3:]).sum(-1,keepdim=True)
         offset=(u[:,:,None,3:]*delta).sum(-1,keepdim=True)/(d+1e-5)
         tok=visible[rr,idx];valid=tok!=6
         if not self.semantic:tok=torch.where(valid,0,6)
         geo=torch.cat((delta*10,diff[:,:,:,3:],10*d,dot,offset,offset.abs(),valid.unsqueeze(-1).float()),-1)
-        h=self.edge(torch.cat((geo,self.emb(tok)),-1))
+        if soft is None:
+            embedding = self.emb(tok)
+        else:
+            probs = soft[rr, idx]
+            embedding = probs @ self.emb.weight
+        h=self.edge(torch.cat((geo,embedding),-1))
         attn=(self.score(h).squeeze(-1)-(d.squeeze(-1)+1e-5).log()).masked_fill(~valid,-1e4).softmax(-1)
-        votes=x.new_zeros((*q.shape,7)).scatter_add_(2,tok,attn)[:,:,:6]
+        if soft is None:
+            votes=x.new_zeros((*q.shape,7)).scatter_add_(2,tok,attn)[:,:,:6]
+        else:
+            votes = (attn.unsqueeze(-1)*probs[..., :6]).sum(2)
         if not self.semantic:votes=votes*0
         p=self.point(x);cat=F.one_hot(c,16)[:,None].expand(-1,q.size(1),-1).float()
         features=torch.cat((p[r,q],p.amax(1,keepdim=True).expand(-1,q.size(1),-1),cat,h.amax(2),h.mean(2),votes),-1)
