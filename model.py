@@ -38,7 +38,7 @@ class PartNet(nn.Module):
         return logits.masked_fill(~self.valid_parts[category].unsqueeze(2),-1e4)
 
 class LocalGeometryPartNet(PartNet):
-    """Static XYZ kNN, learned edge features, and nested 8/24-neighbor pooling.
+    """Static XYZ kNN, learned edge features, and nested two-scale pooling.
 
     Inspired by EdgeConv; this is not a full dynamic-feature-graph DGCNN.
     The original global/category architecture and its state keys are preserved.
@@ -46,6 +46,7 @@ class LocalGeometryPartNet(PartNet):
     def __init__(self,normals=False):
         super().__init__(normals,'conditioned')
         self.variant='local_geometry'
+        self.density_beta = 0.0
         channels=6 if normals else 3
         self.edge=nn.Sequential(
             nn.Conv2d(channels*2+1,32,1,bias=False),nn.BatchNorm2d(32),nn.ReLU(),
@@ -53,10 +54,14 @@ class LocalGeometryPartNet(PartNet):
         self.geometry_fusion=nn.Sequential(nn.Conv1d(128,128,1,bias=False),nn.BatchNorm1d(128))
         nn.init.zeros_(self.geometry_fusion[-1].weight)
 
+    def neighborhood(self, n):
+        scale = (n / 1024) ** self.density_beta
+        return tuple(min(n-1, max(1, round(k*scale))) for k in (8, 24))
+
     def encode_local(self,x):
         batch,channels,n=x.shape
         if n<2: raise ValueError('Local geometry requires at least two points')
-        k=min(24,n-1)
+        inner,k=self.neighborhood(n)
         points=x.transpose(1,2).contiguous()
         with torch.no_grad():
             distances=torch.cdist(points[:,:,:3],points[:,:,:3])
@@ -68,7 +73,7 @@ class LocalGeometryPartNet(PartNet):
         radius=relative[:,:,:,:3].norm(dim=-1,keepdim=True)
         edges=torch.cat([center,relative,radius],dim=-1).permute(0,3,1,2).contiguous()
         features=self.edge(edges)
-        multiscale=torch.cat([features[:,:,:,:min(8,k)].amax(-1),features.amax(-1)],dim=1)
+        multiscale=torch.cat([features[:,:,:,:inner].amax(-1),features.amax(-1)],dim=1)
         return self.local(x)+self.geometry_fusion(multiscale)
 
 def build_model(normals=False,variant='conditioned'):

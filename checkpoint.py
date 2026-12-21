@@ -18,6 +18,8 @@ def load_for_inference(path, device):
     state = load_checkpoint(path)
     config = state["config"]
     model = build_model(config["normals"], config["variant"])
+    if config["variant"] == "local_geometry":
+        model.density_beta = config.get("density_beta", 0.0)
     model.load_state_dict(state["model"])
     return model.to(device).eval(), config, state["epoch"] + 1
 

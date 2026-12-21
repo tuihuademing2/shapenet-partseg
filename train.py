@@ -7,6 +7,7 @@ from data import ShapeNetPart
 from model import build_model
 from metrics import Metrics
 from checkpoint import load_checkpoint
+from density.training import DensityBatches, EXPERIMENTS
 
 def seed_all(seed):
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
@@ -36,16 +37,30 @@ def main():
     p.add_argument('--init-checkpoint',help='Initialize model weights only; optimizer and schedule start fresh')
     p.add_argument('--workers',type=int,default=0); p.add_argument('--limit',type=int,default=0)
     p.add_argument('--device',default='cuda' if torch.cuda.is_available() else 'cpu')
+    p.add_argument('--density', choices=EXPERIMENTS)
     p.add_argument('--resume',action='store_true'); a=p.parse_args()
+    if a.density:
+        if a.points != 1024 or a.init_checkpoint:
+            p.error('Density comparisons use 1024 validation points and train from scratch')
+        a.variant, a.normals = 'local_geometry', True
+        a.train_points, a.density_beta = EXPERIMENTS[a.density]
+        if a.out == 'runs/conditioned_normals':
+            a.out = f'runs/density_train/{a.density}_s{a.seed}'
     if a.eval_seed is None: a.eval_seed=a.seed
     seed_all(a.seed); torch.set_num_threads(4)
     out=Path(a.out); out.mkdir(parents=True,exist_ok=True)
     if (out/'history.jsonl').exists() and not a.resume: raise ValueError('Output already contains a run; use --resume or new --out')
     train=ShapeNetPart(a.data,'train',a.points,a.normals,a.seed,a.limit)
     val=ShapeNetPart(a.data,'val',a.points,a.normals,a.eval_seed,a.limit)
-    tl=DataLoader(train,batch_size=a.batch_size,shuffle=True,num_workers=a.workers)
+    if a.density:
+        batches = DensityBatches(len(train), a.batch_size, a.train_points, a.seed)
+        tl = DataLoader(train, batch_sampler=batches, num_workers=a.workers)
+    else:
+        tl=DataLoader(train,batch_size=a.batch_size,shuffle=True,num_workers=a.workers)
     vl=DataLoader(val,batch_size=a.batch_size,num_workers=a.workers)
     model=build_model(a.normals,a.variant).to(a.device)
+    if a.density:
+        model.density_beta = a.density_beta
     if a.init_checkpoint and not a.resume:
         initial=load_checkpoint(a.init_checkpoint)
         if any(initial['config'][k]!=vars(a)[k] for k in ['variant','normals']):
@@ -57,6 +72,12 @@ def main():
     start=0; best=-1.
     if a.resume:
         ck=load_checkpoint(out/'last.pt')
+        if ck['config'].get('density') != a.density:
+            raise ValueError('Resume density mismatch')
+        if a.density:
+            for key in ('train_points', 'density_beta', 'batch_size', 'lr', 'workers', 'data'):
+                if ck['config'][key] != vars(a)[key]:
+                    raise ValueError(f'Resume configuration mismatch: {key}')
         for key in ['variant','normals','points','seed','limit','epochs']:
             if ck['config'][key]!=vars(a)[key]: raise ValueError(f'Resume configuration mismatch: {key}')
         if ck['config'].get('eval_seed',ck['config']['seed'])!=a.eval_seed: raise ValueError('Resume evaluation seed mismatch')
@@ -66,12 +87,20 @@ def main():
     (out/'config.json').write_text(json.dumps(vars(a),indent=2),encoding='utf-8')
     print(json.dumps({'device':a.device,'torch':torch.__version__,'train':len(train),'val':len(val),'parameters':sum(p.numel() for p in model.parameters())}),flush=True)
     for epoch in range(start,a.epochs):
+        if a.density:
+            batches.epoch = epoch
         begin=time.monotonic(); tr=run_epoch(model,tl,a.device,opt); va=run_epoch(model,vl,a.device); scheduler.step()
         row={'epoch':epoch+1,'seconds':time.monotonic()-begin,'train':tr,'val':va}
+        if torch.device(a.device).type == 'cuda':
+            row['gpu'] = dict(name=torch.cuda.get_device_name(a.device),
+                              peak_allocated_bytes=torch.cuda.max_memory_allocated(a.device),
+                              peak_reserved_bytes=torch.cuda.max_memory_reserved(a.device))
+            print(json.dumps(row['gpu']), flush=True)
         with (out/'history.jsonl').open('a',encoding='utf-8') as f: f.write(json.dumps(row)+'\n')
         improved=va['instance_miou']>best; best=max(best,va['instance_miou'])
         ck={'model':model.state_dict(),'optimizer':opt.state_dict(),'scheduler':scheduler.state_dict(),'epoch':epoch,'best':best,'config':vars(a),'python_rng':random.getstate(),'numpy_rng':np.random.get_state(),'torch_rng':torch.get_rng_state(),'cuda_rng':torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None}
-        torch.save(ck,out/'last.pt')
+        torch.save(ck,out/'last.pt.tmp')
+        (out/'last.pt.tmp').replace(out/'last.pt')
         if improved:
             torch.save({key: ck[key] for key in ('model', 'epoch', 'config', 'best')}, out/'best.pt')
         print(f"Epoch {epoch+1}/{a.epochs} loss={tr['loss']:.4f} val_instance_mIoU={va['instance_miou']:.4f} val_class_mIoU={va['class_miou']:.4f} seconds={row['seconds']:.1f}",flush=True)

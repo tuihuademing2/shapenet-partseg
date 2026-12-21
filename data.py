@@ -41,6 +41,8 @@ class ShapeNetPart(Dataset):
     def __len__(self): return len(self.items)
 
     def __getitem__(self, i):
+        density_batch = isinstance(i, tuple)
+        i, points = i if density_batch else (i, self.points)
         path, category = self.items[i]
         if self.cache is not None and i in self.cache:
             x, y = self.cache[i]
@@ -58,7 +60,11 @@ class ShapeNetPart(Dataset):
                 self.cache[i] = (x, y)
         train = self.split in ('train','trainval')
         rng = np.random if train else np.random.default_rng(self.seed+i)
-        idx = rng.choice(len(x), self.points, replace=len(x)<self.points)
+        if density_batch and len(x) < points:
+            # Keep every row before padding only the deficit.
+            idx = np.concatenate([rng.permutation(len(x)), rng.choice(len(x), points-len(x))])
+        else:
+            idx = rng.choice(len(x), points, replace=len(x)<points)
         x,y = x[idx].copy(), y[idx].copy()
         if train:
             # Small rotation preserves the canonical orientation; normals rotate identically.
